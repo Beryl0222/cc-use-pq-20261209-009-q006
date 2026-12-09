@@ -54,3 +54,12 @@ export async function put(root:string,name:string,contents:string|Uint8Array){
   await writeFile(path,contents);
   return path;
 }
+
+export function idle(overrides:Record<string,unknown>={}, mw=50, ticks=[0,2000,4000,6000,8000], mc=21000){
+  const {mw:power=50,ticks:scales=ticks,mc:temperature=mc,...fields}=overrides as {mw?:number;ticks?:number[];mc?:number};
+  return {id:"Idle1",run:"Trial1",phase:"Warm",from:0,to:4000,bench:"BenchA",meter:"MeterA",
+    started:1000,toleranceMw:10,points:(scales as number[]).map(tick=>({tick,mw:power,mc:temperature})),...fields};
+}
+export function idleFile(...records:object[]){
+  return Buffer.from(JSON.stringify({records}));
+}

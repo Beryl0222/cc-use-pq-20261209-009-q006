@@ -5,6 +5,7 @@ import {LineReader,Problem,check,maxFile} from "../tape/lines.js";
 import {decoded,json,number} from "../tape/fields.js";
 import {Batches} from "../tape/transactions.js";
 import {Ledger} from "../lab/ledger.js";
+import {type IdleRecord} from "../lab/idle.js";
 import {Registry} from "../lab/registry.js";
 
 export function same(a:Stats,b:Stats,length:number){
@@ -43,7 +44,8 @@ export interface Ingested {
   error:{code:string;at:number;message:string}|null;
 }
 
-export async function ingest(path:string,registry:Registry,chunk=8192,diagnostic=false):Promise<Ingested>{
+export async function ingest(path:string,registry:Registry,chunk=8192,diagnostic=false,
+  idle:IdleRecord[]|null=null):Promise<Ingested>{
   const width=number(chunk,1,256*1024);
   const handle=await safeOpen(path);
   try{
@@ -85,6 +87,7 @@ export async function ingest(path:string,registry:Registry,chunk=8192,diagnostic
     }
     const after=await handle.stat();
     check(same(before,after,offset),"input_changed",offset,"读取期间来件发生变化");
+    if(idle&&!error) ledger.attachIdle(idle);
     return {ledger,bytes:offset,parsed:reader.position,sha256:hash.digest("hex"),peakLine:reader.peakLine,error};
   }finally{
     await handle.close();

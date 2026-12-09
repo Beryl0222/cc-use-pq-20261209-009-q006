@@ -32,8 +32,20 @@ export function render(source:Ingested,filter:Scope){
   header.push("</tbody></table>");
   for(const row of report.rows){
     header.push("<section><h2>"+html(row.run)+"</h2><ul>");
+    if(row.idle.enabled){
+      header.push("<li>原始耗能："+number(row.idle.rawMwms)+"，空载校正："+
+        number(row.idle.idleMwms)+"，净耗能："+number(row.idle.netMwms)+"</li>");
+    }
     for(const phase of row.phases){
       header.push("<li>"+html(phase.phase)+"："+number(phase.mwms)+"，覆盖 "+number(phase.covered)+" 毫秒</li>");
+    }
+    if(row.idle.enabled){
+      for(const phase of row.idle.phases){
+        const label={cleared:"已校准",pending:"待核"}[phase.status];
+        header.push("<li>空载 "+html(phase.phase)+"："+html(label)+"，原始 "+number(phase.rawMwms)+
+          "，校正 "+number(phase.idleMwms)+"，净 "+number(phase.clampedMwms)+
+          (phase.reasons.length?"，原因 "+html(phase.reasons.join("、")):"")+"</li>");
+      }
     }
     for(const note of row.notes){
       header.push("<li>"+html(note.message)+"</li>");

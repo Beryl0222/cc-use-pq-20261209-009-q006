@@ -2,6 +2,7 @@ import {digest,check} from "../tape/lines.js";
 import {compare,key,label,number,object} from "../tape/fields.js";
 import {type Result} from "../lab/ledger.js";
 import {locateEnergy} from "../lab/energy.js";
+import {idleSlice} from "../lab/idle.js";
 import {type Ingested} from "./intake.js";
 
 export interface Scope {
@@ -26,10 +27,16 @@ export function summary(source:Ingested){
 
 function publicRow(r:Result){
   const {bench,run,specimen,protocol,started,meter}=r.header;
+  const idle=r.idle?{enabled:true as const,rawMwms:r.idle.rawMwms,idleMwms:r.idle.idleMwms,
+    netMwms:r.idle.netMwms,toleranceMwms:r.idle.toleranceMwms,records:r.idle.records,
+    phases:r.idle.phases.map(p=>({phase:p.id,status:p.status,reasons:p.reasons,rawMwms:p.rawMwms,
+      idleMwms:p.idleMwms,netMwms:p.netMwms,clampedMwms:p.clampedMwms,toleranceMwms:p.toleranceMwms,
+      intervals:p.intervals}))}:{enabled:false as const,rawMwms:null,idleMwms:null,netMwms:null,
+    toleranceMwms:null,records:[],phases:[]};
   return {bench,run,specimen,protocol,started,meter,label:r.specimenLabel,family:r.family,
-    state:r.state,mwms:r.mwms,acceptedPoints:r.acceptedPoints,
+    state:r.state,mwms:r.mwms,acceptedPoints:r.acceptedPoints,basis:r.basis,
     receipt:r.end,phases:r.phases.map(p=>({phase:p.id,covered:p.covered,required:p.to-p.from,mwms:p.mwms,limit:p.cap})),
-    notes:r.notes};
+    idle,notes:r.notes};
 }
 
 export function preview(input:Ingested,filter:Scope){
@@ -65,6 +72,12 @@ export function segment(result:Result,from:number,to:number){
   const values=locateEnergy(result.phases,from,to);
   const covered=values.matching.reduce((n,r)=>n+r.to-r.from,0);
   return {...values,covered,complete:covered===to-from,state:result.state};
+}
+
+/** 同时给出原始耗能、空载校正区间与净耗能；重复或任意切分求和结果相同。 */
+export function idleSegment(result:Result,from:number,to:number){
+  check(Number.isSafeInteger(from)&&Number.isSafeInteger(to)&&from>=0&&to>from,"interval",0,"选择合法计量区间");
+  return idleSlice(result.phases,result.idle!,from,to);
 }
 
 export function page(input:Ingested,start:number,cap:number,bench?:string){

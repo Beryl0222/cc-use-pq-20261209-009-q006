@@ -19,7 +19,7 @@ export interface Protocol {
   minimumPoints:number;
 }
 
-interface Instrument {
+export interface Instrument {
   id:string;
   stations:string[];
   capacityMw:number;
@@ -114,6 +114,8 @@ export class Registry {
     this.fingerprint=digest(JSON.stringify({lab:this.lab,protocols:sorted(this.protocols),
       meters:sorted(this.meters),samples:sorted(this.samples),benches:sorted(this.benches)}));
   }
+
+  instrument(id:string){return this.meters.get(id);}
 
   authenticate(header:Header){
     const {bench,specimen,meter,protocol,started}=header;

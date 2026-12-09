@@ -17,10 +17,14 @@ export interface Note {
   message:string;
 }
 
+export function correctedMw(mw:number,scale:Assignment["device"]){
+  return Math.floor((mw*scale.ppm+500_000)/1_000_000)+scale.biasMw;
+}
+
 export function adjust(point:Point,scale:Assignment["device"]){
   const {mw,tick,mc,source}=point;
   const corrected:Corrected={tick,mc,rawMw:mw,source,
-    mw:Math.floor((mw*scale.ppm+500_000)/1_000_000)+scale.biasMw};
+    mw:correctedMw(mw,scale)};
   return corrected;
 }
 

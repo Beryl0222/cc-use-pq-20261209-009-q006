@@ -2,20 +2,21 @@ import {Problem,maxFile,check} from "./tape/lines.js";
 import {decimal,key,label,object} from "./tape/fields.js";
 import {ingest,loadJson,readRegistry} from "./office/intake.js";
 import {evidence,saveNew} from "./office/evidence.js";
-import {benchReport,page,preview,publish,scope,segment,summary,verify} from "./office/reports.js";
+import {benchReport,idleSegment,page,preview,publish,scope,segment,summary,verify} from "./office/reports.js";
 import {changeLog,queue} from "./office/compare.js";
 import {familyReport,meterUse,missing} from "./office/coverage.js";
 
 import {plan,inspect,closePlan,verifyPlan} from "./office/plan.js";
 import {demands,windows,compliance} from "./office/quality.js";
 import {reviewReference,references,expired} from "./office/calibrationReview.js";
+import {idleRecords} from "./lab/idle.js";
 import {daily,repeatability} from "./office/statistics.js";
 
 import {convert} from "./tape/import.js";
 import {render} from "./office/print.js";
 import {rosterReview} from "./office/inventory.js";
 
-const options=["--registry","--input","--chunk"];
+const options=["--registry","--input","--chunk","--idle"];
 const findings=["--family","--protocol","--label"];
 const commands:Record<string,string[]>={
   convert:["--output"],print:[...findings,"--output"],roster:[],
@@ -24,8 +25,11 @@ const commands:Record<string,string[]>={
   daily:["--from","--to"],repeatability:["--specimen","--protocol"],
   registry:[],
   test:["--run"],
+  idle:[],
+  "idle-check":["--run"],
   missing:["--run"],
   segment:["--run","--from","--to"],
+  "idle-segment":["--run","--from","--to"],
   receipts:["--bench","--after","--limit"],
   meters:[],
   benches:[],
@@ -57,8 +61,11 @@ const help=[
   "repeatability --specimen 样品 --protocol 协议 比较重复试验",
   "registry 查看有效的登记与协议",
   "test --run 试验号 查看过程、阶段和原始位置",
+  "idle 查看已挂载空载来件及其逐阶段适用情况",
+  "idle-check --run 试验号 查看原始、空载校正与净耗能",
   "missing --run 试验号 确定未盖全的采样时间",
   "segment --run 试验号 --from 毫秒 --to 毫秒 复算区间",
+  "idle-segment --run 试验号 --from 毫秒 --to 毫秒 同时复算原始、校正与净耗能",
   "receipts [--bench 台号] [--after 字节] [--limit 条数]",
   "meters 查询仪器校准使用及超量程记录",
   "benches 查询试验台最近办理情况",
@@ -105,13 +112,15 @@ class Args {
     return value?key(value):undefined;
   }
 
+  optional(field:string){return this.fields.get(field);}
+
   chosen(){
     return scope({family:this.optionalId("--family")??null,protocol:this.optionalId("--protocol")??null,
       label:label(this.value("--label"))});
   }
 }
 
-const diagnostics=new Set(["intake","test","missing","segment","receipts","meters","benches","families","queue","evidence","preview","plan","quality","compliance","reference","expired","daily","repeatability","roster"]);
+const diagnostics=new Set(["intake","test","idle","idle-check","missing","segment","idle-segment","receipts","meters","benches","families","queue","evidence","preview","plan","quality","compliance","reference","expired","daily","repeatability","roster"]);
 
 async function execute(command:string,raw:string[]){
   const args=new Args(command,raw);
@@ -119,12 +128,14 @@ async function execute(command:string,raw:string[]){
   if(command==="registry") return registry.roster();
   const path=args.value("--input");
   const chunk=args.integer("--chunk",1,262144,8192);
+  const idlePath=args.optional("--idle");
+  const idle=idlePath?idleRecords(await loadJson(idlePath,8*1024*1024)):null;
   if(command==="convert"){
     const file=convert(await loadJson(path,8*1024*1024),registry);
     await saveNew(args.value("--output"),file.tape);
     return {sha256:file.sha256,bytes:file.bytes,tests:file.tests};
   }
-  const input=await ingest(path,registry,chunk,diagnostics.has(command));
+  const input=await ingest(path,registry,chunk,diagnostics.has(command),idle);
   switch(command){
     case "plan":return inspect(input,plan(await loadJson(args.value("--request"))));
     case "plan-close":{
@@ -149,10 +160,24 @@ async function execute(command:string,raw:string[]){
       return summary(input);
     case "test":
       return input.ledger.result(args.id("--run"));
+    case "idle":
+      return {enabled:Boolean(input.ledger.idleRecords()),
+        records:input.ledger.results().filter(row=>row.state!=="void").map(row=>({run:row.header.run,
+          state:row.state,phases:row.idle?.phases??[],records:row.idle?.records??[]}))};
+    case "idle-check":{
+      const result=input.ledger.result(args.id("--run"));
+      return {run:result.header.run,state:result.state,basis:result.basis,rawMwms:result.idle?.rawMwms??null,
+        phases:result.idle?.phases??[],records:result.idle?.records??[],notes:result.notes};
+    }
     case "missing":
       return missing(input.ledger.result(args.id("--run")));
     case "segment":
       return segment(input.ledger.result(args.id("--run")),args.integer("--from",0,86_400_000),args.integer("--to",1,86_400_000));
+    case "idle-segment":{
+      const result=input.ledger.result(args.id("--run"));
+      check(result.idle,"idle_unavailable",0,"该试验没有可用的空载结算");
+      return idleSegment(result,args.integer("--from",0,86_400_000),args.integer("--to",1,86_400_000));
+    }
     case "receipts":
       return page(input,args.integer("--after",0,maxFile,0),args.integer("--limit",1,100,20),args.optionalId("--bench"));
     case "meters":
