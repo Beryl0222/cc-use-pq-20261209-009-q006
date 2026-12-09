@@ -1,0 +1,30 @@
+import assert from "node:assert/strict";
+import {execFile} from "node:child_process";
+import {promisify} from "node:util";
+import {join} from "node:path";
+import {configuration,full,temporary,put} from "./fixture.js";
+const run=promisify(execFile);
+await temporary(async root=>{
+  const config=await put(root,"registry.json",JSON.stringify(configuration()));
+  const input=await put(root,"measure.log",full());
+  const params=["--registry",config,"--input",input];
+  const command=async (name:string,width:number,extra:string[]=[])=>{
+    const child=await run(process.execPath,["dist/src/cli.js",name,...params,"--chunk",String(width),...extra]);
+    return JSON.parse(child.stdout);
+  };
+  const small=await command("intake",1);
+  const large=await command("intake",8192);
+  assert.deepEqual(small,large);
+  assert.equal(large.received,3);
+  const trial=await command("test",7,["--run","Trial1"]);
+  assert.equal(trial.mwms,4000000);
+  const request=await put(root,"evidence.json",JSON.stringify({lines:[trial.header.source,trial.end]}));
+  const evidence=await command("evidence",4,["--request",request]);
+  assert.equal(evidence.length,2);
+  const reportPath=join(root,"report.json");
+  const report=await command("publish",32768,["--label","合成审核","--output",reportPath]);
+  const verify=await command("verify",1,["--report",reportPath]);
+  assert.equal(verify.digest,report.digest);
+  assert.equal(verify.rows,3);
+  console.log(JSON.stringify({received:large.received,valid:verify.verified,rows:verify.rows,energy:trial.mwms,digest:verify.digest}));
+});
